@@ -106,7 +106,23 @@ export async function createCustomer({ firstName, lastName, phone, email }) {
     },
   });
   const c = res?.data ?? res;
+  console.log('ls-create-customer', JSON.stringify({
+    topKeys: res && typeof res === 'object' ? Object.keys(res) : typeof res,
+    id: c?.id, first_name: c?.first_name, last_name: c?.last_name, mobile: c?.mobile,
+    phone: c?.phone, customer_code: c?.customer_code, version: c?.version,
+  }));
   if (!c?.id) throw new LsError('Lightspeed did not return a customer id', 502, res);
+  // Read it straight back so we know Lightspeed really has it (diagnostic).
+  try {
+    const back = await lsFetch(api(`/customers/${c.id}`));
+    const b = back?.data ?? back;
+    console.log('ls-create-readback', JSON.stringify({
+      found: !!b?.id, id: b?.id, deleted_at: b?.deleted_at ?? null, first_name: b?.first_name,
+      mobile: b?.mobile, phone: b?.phone, customer_code: b?.customer_code,
+    }));
+  } catch (e) {
+    console.error('ls-create-readback FAILED', e.status, JSON.stringify(e.body ?? e.message).slice(0, 300));
+  }
   return c;
 }
 
