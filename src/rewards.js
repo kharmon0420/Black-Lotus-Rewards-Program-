@@ -112,12 +112,25 @@ function eligibleDollars(sale) {
   return price * (1 - share);
 }
 
+/** Finds a 10-digit phone number in the sale note (the cashier types it there). */
+function phoneFromNote(sale) {
+  const raw = [sale?.note, sale?.sale_note].filter(Boolean).join(' ');
+  const m = raw.match(/\+?1?[\s.\-(]*\d{3}[\s.\-)]*\d{3}[\s.\-]*\d{4}/);
+  return m ? normalizePhone(m[0]) : null;
+}
+
 export function processSale(sale) {
   const saleId = sale?.id;
   const customerId = sale?.customer_id || sale?.customer?.id;
-  if (!saleId || !customerId) return { ignored: 'no sale or customer' };
-  const member = memberByCustomer(customerId);
-  if (!member) return { ignored: 'customer not enrolled' };
+  if (!saleId) return { ignored: 'no sale' };
+  // Match by the attached customer first; otherwise by a phone number typed in the sale note.
+  let member = customerId ? memberByCustomer(customerId) : null;
+  let via = 'customer';
+  if (!member) {
+    const phone = phoneFromNote(sale);
+    if (phone) { member = memberByPhone(phone); via = 'note'; }
+  }
+  if (!member) return { ignored: customerId ? 'customer not enrolled' : 'no customer or phone note' };
 
   if (isVoided(sale.status, sale.event_reason)) return reverseSale(member, saleId);
   if (!isClosed(sale.status)) return { ignored: `status ${sale.status}` };
@@ -150,7 +163,7 @@ export function processSale(sale) {
         birthday = config.birthdayBonus;
       }
     }
-    return { member: member.id, points, bonus, ...(birthday ? { birthday } : {}) };
+    return { member: member.id, via, points, bonus, ...(birthday ? { birthday } : {}) };
   });
 }
 

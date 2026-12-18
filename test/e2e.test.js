@@ -223,6 +223,19 @@ try {
     assert.equal(v.body.result.reversed, 20);
     assert.equal((await get('/api/member?phone=2145550101')).points, before + 20);
   });
+  await t('a phone number typed in the sale note earns points with no customer attached', async () => {
+    const b = (await get('/api/member?phone=2145550101')).points;
+    const r = await webhook(sale({ id: 'note-1', customer_id: null, note: 'rewards (214) 555-0101', totals: { total_price: '5.00', total_tax: '0.40' }, register_sale_payments: [{ amount: 5.4, payment_type: { name: 'Cash' } }] }));
+    assert.equal(r.body.result.via, 'note');
+    assert.equal(r.body.result.points, 10);
+    assert.equal((await get('/api/member?phone=2145550101')).points, b + 10);
+    const again = await webhook(sale({ id: 'note-1', customer_id: null, note: '2145550101' }));
+    assert.equal(again.body.result.ignored, 'already processed');
+    const none = await webhook(sale({ id: 'note-2', customer_id: null, note: 'no number here' }));
+    assert.equal(none.body.result.ignored, 'no customer or phone note');
+    const stranger = await webhook(sale({ id: 'note-3', customer_id: null, note: '9999999999' }));
+    assert.equal(stranger.body.result.ignored, 'no customer or phone note');
+  });
   await t('owner report: needs the admin key, and renders for it', async () => {
     assert.equal((await fetch(base + '/admin/report')).status, 403);
     assert.equal((await fetch(base + '/admin/report?key=nope')).status, 403);
