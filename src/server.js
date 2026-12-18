@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { kvGet, kvSet } from './db.js';
-import { exchangeCode, isConnected, registerWebhook, syncCustomers } from './ls.js';
+import { exchangeCode, isConnected, registerWebhook, syncCustomers, lsFetch } from './ls.js';
+import { db } from './db.js';
 import { lookup, processSale, redeem, setBirthday, signup } from './rewards.js';
 import { renderReport } from './report.js';
 
@@ -107,6 +108,22 @@ const server = createServer(async (req, res) => {
       if (!adminKeyOk(url.searchParams.get('key'))) return send(res, 403, { error: 'forbidden' });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(renderReport());
+    }
+
+    // ----- Diagnostic: what does Lightspeed itself say about a member? (admin only) -----
+    if (url.pathname === '/admin/lscheck') {
+      if (!adminKeyOk(url.searchParams.get('key'))) return send(res, 403, { error: 'forbidden' });
+      const phone = String(url.searchParams.get('phone') || '').replace(/\D/g, '');
+      const m = db.prepare('SELECT ls_customer_id, first_name FROM members WHERE phone = ?').get(phone);
+      const out = { member: m ? { id: m.ls_customer_id, first_name: m.first_name } : null };
+      const slim = (c) => c && ({ id: c.id, first_name: c.first_name, last_name: c.last_name, mobile: c.mobile, phone: c.phone,
+        email: c.email, customer_code: c.customer_code, customer_group_id: c.customer_group_id, deleted_at: c.deleted_at, version: c.version, created_at: c.created_at });
+      const ver = config.ls.apiVersion;
+      const tryIt = async (key, path) => { try { const r = await lsFetch(path); out[key] = r?.data ? (Array.isArray(r.data) ? r.data.slice(0, 5).map(slim) : slim(r.data)) : r; } catch (e) { out[key] = { error: e.status, body: e.body }; } };
+      if (m) await tryIt('byId', `/api/${ver}/customers/${m.ls_customer_id}`);
+      await tryIt('search20', `/api/2.0/search?type=customers&mobile=${phone}`);
+      await tryIt('searchQ', `/api/2.0/search?type=customers&q=${phone}`);
+      return send(res, 200, out);
     }
 
     // ----- Lightspeed webhook -----
