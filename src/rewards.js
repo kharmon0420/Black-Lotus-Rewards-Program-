@@ -1,6 +1,6 @@
 import { config } from './config.js';
 import { db, tx, addLedger, normalizePhone } from './db.js';
-import { createCustomer, issueStoreCredit, cacheCustomer } from './ls.js';
+import { createCustomer, issueStoreCredit, cacheCustomer, syncCustomers } from './ls.js';
 
 const num = (v) => {
   const n = Number(v);
@@ -61,6 +61,13 @@ export async function signup({ phone: rawPhone, firstName, lastName, email, birt
 
   if (memberByPhone(phone)) return { status: 'already_member' };
 
+  // Pull in anything created or edited in Lightspeed in the last few minutes (for example a customer a cashier
+  // just added at the register) so we link to it instead of creating a duplicate. Never blocks the sign-up.
+  await Promise.race([
+    syncCustomers().catch((e) => console.error('pre-signup sync failed:', e.message)),
+    new Promise((r) => setTimeout(r, 4000)),
+  ]);
+
   // Use an existing Lightspeed customer when we can find one (by phone, then by email).
   let existing = db.prepare('SELECT * FROM ls_customers WHERE phone = ?').get(phone);
   if (!existing && email) existing = db.prepare('SELECT * FROM ls_customers WHERE email = ?').get(email);
@@ -70,7 +77,14 @@ export async function signup({ phone: rawPhone, firstName, lastName, email, birt
     customerId = existing.id;
     if (memberByCustomer(customerId)) return { status: 'already_member' };
   } else {
-    const created = await createCustomer({ firstName, lastName, phone, email });
+    let created;
+    try {
+      created = await createCustomer({ firstName, lastName, phone, email });
+    } catch (err) {
+      // Don't pretend it worked: nothing is saved unless Lightspeed has the customer.
+      console.error('signup: Lightspeed could not create the customer:', err.status, JSON.stringify(err.body ?? err.message).slice(0, 400));
+      return { status: 'lightspeed_unavailable' };
+    }
     customerId = created.id;
     cacheCustomer({ ...created, mobile: created.mobile ?? phone, first_name: created.first_name ?? firstName, email });
   }

@@ -310,6 +310,7 @@ struct JoinView: View {
             case "signed_up", "already_member": onSignedUp(r)
             case "missing_name": error = "Please enter your first name."
             case "invalid_phone": error = "That phone number doesn't look right."
+            case "lightspeed_unavailable": error = "We couldn't reach our store system just now. Nothing was saved. Please try again, or ask a team member."
             default: error = "Couldn't sign you up (\(r.status))."
             }
         } catch { self.error = error.localizedDescription }
