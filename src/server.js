@@ -113,7 +113,12 @@ const server = createServer(async (req, res) => {
     // ----- One-time bulk enroll of synced Lightspeed customers (admin only; dry run unless confirm=ENROLL) -----
     if (url.pathname === '/admin/enroll') {
       if (!adminKeyOk(url.searchParams.get('key'))) return send(res, 403, { error: 'forbidden' });
-      return send(res, 200, enrollImported({ apply: url.searchParams.get('confirm') === 'ENROLL' }));
+      let synced = null;
+      if (url.searchParams.get('sync') === '1') {
+        try { synced = await syncCustomers(); } catch (e) { return send(res, 502, { error: 'sync_failed', message: String(e.message || e).slice(0, 200) }); }
+      }
+      const result = enrollImported({ apply: url.searchParams.get('confirm') === 'ENROLL' });
+      return send(res, 200, synced === null ? result : { customersJustSynced: synced, ...result });
     }
 
     // ----- Diagnostic: what does Lightspeed itself say about a member? (admin only) -----
