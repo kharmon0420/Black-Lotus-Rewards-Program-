@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 const memberCols = db.prepare('PRAGMA table_info(members)').all().map((c) => c.name);
 if (!memberCols.includes('birth_month')) db.exec('ALTER TABLE members ADD COLUMN birth_month INTEGER');
 if (!memberCols.includes('birth_day')) db.exec('ALTER TABLE members ADD COLUMN birth_day INTEGER');
+if (!memberCols.includes('source')) db.exec('ALTER TABLE members ADD COLUMN source TEXT');
 
 export function kvGet(key) {
   const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(key);

@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { kvGet, kvSet } from './db.js';
 import { exchangeCode, isConnected, registerWebhook, syncCustomers, lsFetch } from './ls.js';
 import { db } from './db.js';
-import { lookup, processSale, redeem, setBirthday, signup } from './rewards.js';
+import { enrollImported, lookup, processSale, redeem, setBirthday, signup } from './rewards.js';
 import { renderReport } from './report.js';
 
 const safeEq = (a, b) => {
@@ -108,6 +108,12 @@ const server = createServer(async (req, res) => {
       if (!adminKeyOk(url.searchParams.get('key'))) return send(res, 403, { error: 'forbidden' });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(renderReport());
+    }
+
+    // ----- One-time bulk enroll of synced Lightspeed customers (admin only; dry run unless confirm=ENROLL) -----
+    if (url.pathname === '/admin/enroll') {
+      if (!adminKeyOk(url.searchParams.get('key'))) return send(res, 403, { error: 'forbidden' });
+      return send(res, 200, enrollImported({ apply: url.searchParams.get('confirm') === 'ENROLL' }));
     }
 
     // ----- Diagnostic: what does Lightspeed itself say about a member? (admin only) -----

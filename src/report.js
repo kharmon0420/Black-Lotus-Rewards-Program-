@@ -14,8 +14,9 @@ export function buildReport() {
   const all = (sql, ...a) => db.prepare(sql).all(...a);
 
   const members = one('SELECT COUNT(*) c FROM members').c;
-  const joined7 = one("SELECT COUNT(*) c FROM members WHERE created_at >= datetime('now','-7 days')").c;
-  const joined30 = one("SELECT COUNT(*) c FROM members WHERE created_at >= datetime('now','-30 days')").c;
+  const imported = one("SELECT COUNT(*) c FROM members WHERE source = 'import'").c;
+  const joined7 = one("SELECT COUNT(*) c FROM members WHERE source IS NOT 'import' AND created_at >= datetime('now','-7 days')").c;
+  const joined30 = one("SELECT COUNT(*) c FROM members WHERE source IS NOT 'import' AND created_at >= datetime('now','-30 days')").c;
   const waiting = one('SELECT COUNT(*) c FROM members WHERE bonus_pending = 1').c;
   const outstanding = one('SELECT COALESCE(SUM(MAX(points,0)),0) s FROM members').s;
   const withBirthday = one('SELECT COUNT(*) c FROM members WHERE birth_month IS NOT NULL').c;
@@ -44,7 +45,7 @@ export function buildReport() {
   const days = [];
   for (let i = 0; i < 14; i++) days.push(dayFmt.format(new Date(Date.now() - i * 86_400_000)));
   const daily = Object.fromEntries(days.map((d) => [d, { joined: 0, earned: 0, redeemed: 0 }]));
-  for (const r of all("SELECT created_at FROM members WHERE created_at >= datetime('now','-15 days')")) {
+  for (const r of all("SELECT created_at FROM members WHERE source IS NOT 'import' AND created_at >= datetime('now','-15 days')")) {
     const d = toLocalDay(r.created_at); if (daily[d]) daily[d].joined++;
   }
   for (const r of all("SELECT delta, kind, created_at FROM ledger WHERE created_at >= datetime('now','-15 days')")) {
@@ -57,7 +58,7 @@ export function buildReport() {
   const top = all('SELECT first_name, phone, points FROM members ORDER BY points DESC, id LIMIT 10');
 
   return {
-    members, joined7, joined30, waiting, outstanding, liability, withBirthday, birthdaysNow,
+    members, imported, joined7, joined30, waiting, outstanding, liability, withBirthday, birthdaysNow,
     earned, signupBonus, birthdayBonus, salesDollars, salesCount, redeemedPoints, redeemedDollars, redeemCount, costRate,
     days, daily, top,
   };
@@ -91,6 +92,7 @@ th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #26262c;font-size
 <h2>Members</h2>
 <div class="grid">
 ${stat('Total members', num(r.members))}
+${stat('Pre-enrolled (imported)', num(r.imported), 'no welcome bonus')}
 ${stat('Joined last 7 days', num(r.joined7))}
 ${stat('Joined last 30 days', num(r.joined30))}
 ${stat('Waiting on first purchase', num(r.waiting), 'signed up, bonus not yet paid')}

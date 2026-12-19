@@ -96,6 +96,40 @@ export async function signup({ phone: rawPhone, firstName, lastName, email, birt
   return { status: 'signed_up', linkedExisting: !!existing, signupBonus: config.signupBonus, bonusPending: true };
 }
 
+/**
+ * One-time bulk enroll: makes members out of Lightspeed customers we already know (for example ones imported from
+ * Square). They get NO welcome bonus (bonus_pending = 0). Customers without a phone number, or whose phone number is
+ * shared by more than one customer, are skipped and reported. Dry run unless apply is true.
+ */
+export function enrollImported({ apply = false } = {}) {
+  const rows = db.prepare('SELECT id, first_name, last_name, email, phone FROM ls_customers WHERE phone IS NOT NULL').all();
+  const noPhone = db.prepare('SELECT COUNT(*) c FROM ls_customers WHERE phone IS NULL').get().c;
+  const byPhone = new Map();
+  for (const r of rows) byPhone.set(r.phone, [...(byPhone.get(r.phone) || []), r]);
+  const out = { dryRun: !apply, customersWithPhone: rows.length, customersWithoutPhone: noPhone, alreadyMembers: 0, toEnroll: 0, enrolled: 0, sharedPhone: [] };
+  const todo = [];
+  for (const [phone, list] of byPhone) {
+    if (memberByPhone(phone)) { out.alreadyMembers += 1; continue; }
+    if (list.length > 1) {
+      out.sharedPhone.push({ phoneEnd: phone.slice(-4), customers: list.map((c) => [c.first_name, c.last_name].filter(Boolean).join(' ') || '(no name)') });
+      continue;
+    }
+    if (memberByCustomer(list[0].id)) { out.alreadyMembers += 1; continue; }
+    todo.push(list[0]);
+  }
+  out.toEnroll = todo.length;
+  out.sharedPhoneCount = out.sharedPhone.length;
+  out.sharedPhone = out.sharedPhone.slice(0, 25);
+  if (apply && todo.length) {
+    tx(() => {
+      const ins = db.prepare("INSERT INTO members (ls_customer_id, phone, first_name, email, bonus_pending, source) VALUES (?, ?, ?, ?, 0, 'import')");
+      for (const c of todo) { ins.run(c.id, c.phone, c.first_name || null, c.email || null); out.enrolled += 1; }
+    });
+    console.log('enroll-imported', JSON.stringify({ enrolled: out.enrolled, skippedShared: out.sharedPhoneCount }));
+  }
+  return out;
+}
+
 // ---------- Sales (from webhook) ----------
 const isClosed = (s) => /(^|_)CLOSED$/.test(String(s || '').toUpperCase());
 const isVoided = (s, reason) => /VOID/i.test(String(s || '')) || reason === 'voided';

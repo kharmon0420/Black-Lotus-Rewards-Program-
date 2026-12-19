@@ -23,6 +23,10 @@ const mock = createServer(async (req, res) => {
     const all = [
       { id: 'c-old', first_name: 'Olive', last_name: 'Old', email: 'olive@example.com', mobile: '(214) 555-0101', version: 5 },
       { id: 'c-email', first_name: 'Eli', last_name: 'Mail', email: 'eli@example.com', mobile: null, version: 6 },
+      { id: 'c-imp-a', first_name: 'Ivy', last_name: 'Import', email: null, mobile: '972-555-0301', version: 7 },
+      { id: 'c-imp-b', first_name: 'Ian', last_name: 'Import', email: null, mobile: '9725550302', version: 8 },
+      { id: 'c-share-1', first_name: 'Sam', last_name: 'Shared', email: null, mobile: '972-555-0303', version: 9 },
+      { id: 'c-share-2', first_name: 'Sue', last_name: 'Shared', email: null, mobile: '972-555-0303', version: 10 },
     ];
     return json({ data: all.filter((c) => c.version > after) });
   }
@@ -235,6 +239,25 @@ try {
     assert.equal(none.body.result.ignored, 'no customer or phone note');
     const stranger = await webhook(sale({ id: 'note-3', customer_id: null, note: '9999999999' }));
     assert.equal(stranger.body.result.ignored, 'no customer or phone note');
+  });
+  await t('bulk enroll: dry run changes nothing, apply enrolls without welcome points, skips shared phones', async () => {
+    assert.equal((await fetch(base + '/admin/enroll')).status, 403);
+    assert.equal((await fetch(base + '/admin/enroll?key=nope&confirm=ENROLL')).status, 403);
+    const dry = await (await fetch(base + '/admin/enroll?key=adminkey')).json();
+    assert.equal(dry.dryRun, true);
+    assert.equal(dry.toEnroll, 2);
+    assert.equal(dry.sharedPhoneCount, 1);
+    assert.equal((await get('/api/member?phone=9725550301')).status, 'existing_customer');
+    const done = await (await fetch(base + '/admin/enroll?key=adminkey&confirm=ENROLL')).json();
+    assert.equal(done.enrolled, 2);
+    const m = await get('/api/member?phone=9725550301');
+    assert.equal(m.status, 'member'); assert.equal(m.points, 0); assert.equal(m.bonusPending, false);
+    assert.equal((await get('/api/member?phone=9725550303')).status, 'existing_customer');
+    const again = await (await fetch(base + '/admin/enroll?key=adminkey&confirm=ENROLL')).json();
+    assert.equal(again.enrolled, 0);
+    const r = await webhook(sale({ id: 'imp-1', customer_id: 'c-imp-a', totals: { total_price: '5.00', total_tax: '0.40' }, register_sale_payments: [{ amount: 5.4, payment_type: { name: 'Cash' } }] }));
+    assert.equal(r.body.result.points, 10);
+    assert.equal(r.body.result.bonus, 0);
   });
   await t('owner report: needs the admin key, and renders for it', async () => {
     assert.equal((await fetch(base + '/admin/report')).status, 403);
