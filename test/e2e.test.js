@@ -27,6 +27,8 @@ const mock = createServer(async (req, res) => {
       { id: 'c-imp-b', first_name: 'Ian', last_name: 'Import', email: null, mobile: '9725550302', version: 8 },
       { id: 'c-share-1', first_name: 'Sam', last_name: 'Shared', email: null, mobile: '972-555-0303', version: 9 },
       { id: 'c-share-2', first_name: 'Sue', last_name: 'Shared', email: null, mobile: '972-555-0303', version: 10 },
+      { id: 'c-dup-1', first_name: 'Dee', last_name: 'Dupe', email: null, mobile: '972-555-0304', version: 11 },
+      { id: 'c-dup-2', first_name: 'Dee', last_name: 'Dupe', email: 'dee@example.com', mobile: '972-555-0304', version: 12 },
     ];
     return json({ data: all.filter((c) => c.version > after) });
   }
@@ -246,7 +248,7 @@ try {
     const dry = await (await fetch(base + '/admin/enroll?key=adminkey')).json();
     assert.equal(dry.dryRun, true);
     assert.equal(dry.toEnroll, 2);
-    assert.equal(dry.sharedPhoneCount, 1);
+    assert.equal(dry.sharedPhoneCount, 2);
     assert.equal((await get('/api/member?phone=9725550301')).status, 'existing_customer');
     const done = await (await fetch(base + '/admin/enroll?key=adminkey&confirm=ENROLL')).json();
     assert.equal(done.enrolled, 2);
@@ -258,6 +260,18 @@ try {
     const r = await webhook(sale({ id: 'imp-1', customer_id: 'c-imp-a', totals: { total_price: '5.00', total_tax: '0.40' }, register_sale_payments: [{ amount: 5.4, payment_type: { name: 'Cash' } }] }));
     assert.equal(r.body.result.points, 10);
     assert.equal(r.body.result.bonus, 0);
+  });
+  await t('merge duplicates: same person under one phone is enrolled once (best profile); different people are left alone', async () => {
+    const dry = await (await fetch(base + '/admin/enroll?key=adminkey&merge=1')).json();
+    assert.equal(dry.dryRun, true); assert.equal(dry.toEnroll, 1); assert.equal(dry.mergedDuplicates, 1); assert.equal(dry.sharedPhoneCount, 1);
+    assert.equal((await get('/api/member?phone=9725550304')).status, 'existing_customer');
+    const done = await (await fetch(base + '/admin/enroll?key=adminkey&merge=1&confirm=ENROLL')).json();
+    assert.equal(done.enrolled, 1);
+    const m = await get('/api/member?phone=9725550304');
+    assert.equal(m.status, 'member'); assert.equal(m.points, 0);
+    assert.equal((await get('/api/member?phone=9725550303')).status, 'existing_customer');
+    const again = await (await fetch(base + '/admin/enroll?key=adminkey&merge=1&confirm=ENROLL')).json();
+    assert.equal(again.enrolled, 0);
   });
   await t('owner report: needs the admin key, and renders for it', async () => {
     assert.equal((await fetch(base + '/admin/report')).status, 403);

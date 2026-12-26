@@ -101,8 +101,26 @@ export async function signup({ phone: rawPhone, firstName, lastName, email, birt
  * Square). They get NO welcome bonus (bonus_pending = 0). Customers without a phone number, or whose phone number is
  * shared by more than one customer, are skipped and reported. Dry run unless apply is true.
  */
-export function enrollImported({ apply = false } = {}) {
-  const rows = db.prepare('SELECT id, first_name, last_name, email, phone FROM ls_customers WHERE phone IS NOT NULL').all();
+const normName = (c) => [c.first_name, c.last_name].filter(Boolean).join(' ').trim().toLowerCase().replace(/\s+/g, ' ');
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** True when every named profile in the group looks like the same person (same name, or a 1-2 letter typo). */
+function sameDuplicatePerson(list) {
+  const named = list.filter((c) => c.first_name || c.last_name);
+  const f = (c) => String(c.first_name || '').trim().toLowerCase();
+  const l = (c) => String(c.last_name || '').trim().toLowerCase();
+  return named.every((c) => editDistance(f(c), f(named[0])) <= 1 && editDistance(l(c), l(named[0])) <= 2);
+}
+/** Best profile to keep: has first+last name, then has email, then newest. */
+const profileScore = (c) => (c.first_name ? 4 : 0) + (c.last_name ? 2 : 0) + (c.email ? 1 : 0) + (c.version || 0) / 1e12;
+
+export function enrollImported({ apply = false, mergeShared = false } = {}) {
+  const rows = db.prepare('SELECT id, first_name, last_name, email, phone, version FROM ls_customers WHERE phone IS NOT NULL').all();
   const noPhone = db.prepare('SELECT COUNT(*) c FROM ls_customers WHERE phone IS NULL').get().c;
   const byPhone = new Map();
   for (const r of rows) byPhone.set(r.phone, [...(byPhone.get(r.phone) || []), r]);
@@ -110,6 +128,12 @@ export function enrollImported({ apply = false } = {}) {
   const todo = [];
   for (const [phone, list] of byPhone) {
     if (memberByPhone(phone)) { out.alreadyMembers += 1; continue; }
+    if (list.length > 1 && mergeShared && sameDuplicatePerson(list)) {
+      if (list.some((c) => memberByCustomer(c.id))) { out.alreadyMembers += 1; continue; }
+      const keep = [...list].sort((a, b) => profileScore(b) - profileScore(a))[0];
+      todo.push(keep); out.mergedDuplicates = (out.mergedDuplicates || 0) + 1;
+      continue;
+    }
     if (list.length > 1) {
       out.sharedPhone.push({ phoneEnd: phone.slice(-4), customers: list.map((c) => [c.first_name, c.last_name].filter(Boolean).join(' ') || '(no name)') });
       continue;

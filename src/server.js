@@ -117,7 +117,7 @@ const server = createServer(async (req, res) => {
       if (url.searchParams.get('sync') === '1') {
         try { synced = await syncCustomers(); } catch (e) { return send(res, 502, { error: 'sync_failed', message: String(e.message || e).slice(0, 200) }); }
       }
-      const result = enrollImported({ apply: url.searchParams.get('confirm') === 'ENROLL' });
+      const result = enrollImported({ apply: url.searchParams.get('confirm') === 'ENROLL', mergeShared: url.searchParams.get('merge') === '1' });
       return send(res, 200, synced === null ? result : { customersJustSynced: synced, ...result });
     }
 
